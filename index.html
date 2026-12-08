@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Мои задачи</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: var(--tg-theme-bg-color, #ffffff);
+      --sec-bg: var(--tg-theme-secondary-bg-color, #f4f5f7);
+      --text: var(--tg-theme-text-color, #111827);
+      --hint: var(--tg-theme-hint-color, #6b7280);
+      --btn: var(--tg-theme-button-color, #2563eb);
+      --btn-text: var(--tg-theme-button-text-color, #ffffff);
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 14px 14px 86px; background: var(--bg); color: var(--text); }
+    .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+    .tab {
+      flex: 1; padding: 10px; border: none; border-radius: 10px;
+      background: var(--sec-bg); color: var(--hint); font-weight: 600; font-size: 14px; cursor: pointer;
+    }
+    .tab.active { background: var(--btn); color: var(--btn-text); }
+    .card {
+      background: var(--sec-bg); border-radius: 12px; padding: 12px; margin-bottom: 10px;
+      display: flex; gap: 10px; align-items: flex-start;
+    }
+    .check {
+      width: 24px; height: 24px; min-width: 24px; border-radius: 50%;
+      border: 2px solid var(--btn); background: transparent; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; margin-top: 2px;
+      color: var(--btn-text); font-size: 14px; font-weight: bold;
+    }
+    .check.done { background: var(--btn); }
+    .content { flex: 1; min-width: 0; }
+    .title { font-size: 15px; font-weight: 600; line-height: 1.35; word-wrap: break-word; }
+    .title.done { text-decoration: line-through; color: var(--hint); }
+    .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--hint); }
+    .badge { background: var(--bg); padding: 2px 8px; border-radius: 6px; }
+    .badge.high { color: #ef4444; font-weight: 600; }
+    .doc-link {
+      display: inline-block; margin-top: 8px; font-size: 13px; color: var(--btn);
+      text-decoration: none; font-weight: 500;
+    }
+    .del-btn {
+      background: none; border: none; color: var(--hint); font-size: 16px; cursor: pointer; padding: 2px 6px;
+    }
+    .fab {
+      position: fixed; left: 14px; right: 14px; bottom: 16px; padding: 14px;
+      border: none; border-radius: 12px; background: var(--btn); color: var(--btn-text);
+      font-size: 15px; font-weight: 600; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    .modal-bg {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+      align-items: flex-end; justify-content: center; z-index: 50;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      width: 100%; background: var(--bg); border-radius: 18px 18px 0 0; padding: 18px;
+    }
+    .modal h3 { margin: 0 0 12px; font-size: 17px; }
+    .field { width: 100%; padding: 11px; border-radius: 10px; border: 1px solid #d1d5db33;
+      background: var(--sec-bg); color: var(--text); font-size: 14px; margin-bottom: 10px; }
+    .row { display: flex; gap: 8px; }
+    .empty { text-align: center; color: var(--hint); margin-top: 40px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="tabs">
+    <button class="tab active" id="tab-open" onclick="setTab('Открыта')">Актуальные (<span id="cnt-open">0</span>)</button>
+    <button class="tab" id="tab-closed" onclick="setTab('Закрыта')">Закрытые (<span id="cnt-closed">0</span>)</button>
+  </div>
+
+  <div id="list"><div class="empty">Загрузка задач...</div></div>
+
+  <button class="fab" onclick="openModal()">+ Добавить задачу вручную</button>
+
+  <div class="modal-bg" id="modal" onclick="if(event.target===this) closeModal()">
+    <div class="modal">
+      <h3>Новая задача</h3>
+      <input class="field" id="f-title" placeholder="Что нужно сделать?" />
+      <div class="row">
+        <input class="field" id="f-assignee" placeholder="Ответственный (Я)" value="Я" />
+        <input class="field" id="f-due" placeholder="Срок (напр. 10.12)" />
+      </div>
+      <select class="field" id="f-priority">
+        <option value="Средний">Приоритет: Средний</option>
+        <option value="Высокий">Приоритет: Высокий</option>
+        <option value="Низкий">Приоритет: Низкий</option>
+      </select>
+      <button class="tab active" style="width:100%;padding:13px;" onclick="addTask()">Сохранить задачу</button>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = "https://script.googleusercontent.com/macros/echo?user_content_key=AUkAhnTkRelMyKRH6cgankItcW0qzCyF93Kqx6JyEFm8OeGfW592AfGmUCDLknIt9NuAaxYT8F78CE4oZJA7gVwxd5mNeb7r_8_QHwqlzh9knzgKL7mbPzbvAdjrl1ExkSqAZR6pxCCbs0seLTe0mjvCaQk2uIzmfGXScwc11Fs_oQNfiDsIfm8DFEx2R3-UkSwD7EoRYDisoz75HO-vgKNQQsh5oUJnf0E8ki7qnV3SA6FvksFMINyrsoko88isudDSGE043fs6-yTRo9_orxaYLlsXaJKrLA&lib=Meb0Y6sHn1e0uIHv_J_fVwIuPc4O2bJgP";
+    const tg = window.Telegram.WebApp;
+    tg.ready();
+    tg.expand();
+
+    let allTasks = [];
+    let currentTab = "Открыта";
+
+    async function api(payload) {
+      const res = await fetch(API_URL, {
+        method: "POST",
+        body: JSON.stringify({ ...payload, initData: tg.initData })
+      });
+      return res.json();
+    }
+
+    function setTab(tab) {
+      currentTab = tab;
+      document.getElementById("tab-open").classList.toggle("active", tab === "Открыта");
+      document.getElementById("tab-closed").classList.toggle("active", tab === "Закрыта");
+      render();
+    }
+
+    function esc(s) {
+      return String(s || "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    function render() {
+      const open = allTasks.filter(t => t.status === "Открыта");
+      const closed = allTasks.filter(t => t.status === "Закрыта");
+      document.getElementById("cnt-open").textContent = open.length;
+      document.getElementById("cnt-closed").textContent = closed.length;
+
+      const items = currentTab === "Открыта" ? open : closed;
+      const list = document.getElementById("list");
+      if (!items.length) {
+        list.innerHTML = `<div class="empty">${currentTab === "Открыта" ? "Актуальных задач нет 🎉" : "Закрытых задач пока нет"}</div>`;
+        return;
+      }
+
+      list.innerHTML = items.map(t => `
+        <div class="card">
+          <button class="check ${t.status === 'Закрыта' ? 'done' : ''}" onclick="toggleTask('${esc(t.id)}')">
+            ${t.status === 'Закрыта' ? '✓' : ''}
+          </button>
+          <div class="content">
+            <div class="title ${t.status === 'Закрыта' ? 'done' : ''}">${esc(t.title)}</div>
+            <div class="meta">
+              ${t.assignee ? `<span class="badge">👤 ${esc(t.assignee)}</span>` : ''}
+              ${t.due_date ? `<span class="badge">📅 ${esc(t.due_date)}</span>` : ''}
+              <span class="badge ${t.priority === 'Высокий' ? 'high' : ''}">${esc(t.priority)}</span>
+              <span class="badge">${esc(t.source)}</span>
+            </div>
+            ${t.doc_url ? `<a class="doc-link" href="#" onclick="event.preventDefault(); tg.openLink('${esc(t.doc_url)}')">📄 Протокол встречи</a>` : ''}
+          </div>
+          <button class="del-btn" onclick="deleteTask('${esc(t.id)}')">✕</button>
+        </div>
+      `).join("");
+    }
+
+    async function load() {
+      const data = await api({ action: "list" });
+      if (!data.ok) {
+        document.getElementById("list").innerHTML = `<div class="empty">Ошибка: ${esc(data.error)}</div>`;
+        return;
+      }
+      allTasks = data.tasks;
+      render();
+    }
+
+    async function toggleTask(id) {
+      if (tg.HapticFeedback) tg.HapticFeedback.impactOccurred("light");
+      const t = allTasks.find(x => x.id === id);
+      if (t) t.status = t.status === "Открыта" ? "Закрыта" : "Открыта";
+      render();
+      const data = await api({ action: "toggle", id });
+      if (data.ok) { allTasks = data.tasks; render(); }
+    }
+
+    async function deleteTask(id) {
+      allTasks = allTasks.filter(x => x.id !== id);
+      render();
+      const data = await api({ action: "delete", id });
+      if (data.ok) { allTasks = data.tasks; render(); }
+    }
+
+    function openModal() { document.getElementById("modal").classList.add("open"); }
+    function closeModal() { document.getElementById("modal").classList.remove("open"); }
+
+    async function addTask() {
+      const title = document.getElementById("f-title").value.trim();
+      if (!title) return;
+      const assignee = document.getElementById("f-assignee").value.trim() || "Я";
+      const due_date = document.getElementById("f-due").value.trim();
+      const priority = document.getElementById("f-priority").value;
+      closeModal();
+      document.getElementById("f-title").value = "";
+      document.getElementById("f-due").value = "";
+      if (tg.HapticFeedback) tg.HapticFeedback.impactOccurred("medium");
+
+      const data = await api({ action: "add", title, assignee, due_date, priority });
+      if (data.ok) { allTasks = data.tasks; setTab("Открыта"); }
+    }
+
+    load();
+  </script>
+</body>
+</html>
